@@ -2352,22 +2352,45 @@ function getCalcMonthTemplateName(sheet, rowIndex) {
   const idx = (mt.startMonth + rowIndex) % 12;
   return CALC_MONTH_NAMES[idx];
 }
+/* Details ka apne-aap banne wala text, chuni hui bhasha me:
+   "April to June Fee"  <->  "अप्रैल से जून फीस" */
+const CALC_WORDS = [["Fee", "फीस"], ["Transport", "ट्रांसपोर्ट"], ["Discount", "छूट"]];
+const CALC_WORD_RE = /(?:^|\s+)(Fee|Transport|Discount|फीस|ट्रांसपोर्ट|छूट)\s*$/i;
+function calcWord(i) { return CALC_WORDS[i][APP_LANG === "hi" ? 1 : 0]; }
+function calcWordIndex(word) { return CALC_WORDS.findIndex(w => w[0].toLowerCase() === word.toLowerCase() || w[1] === word); }
+function calcMonthName(i) { return APP_LANG === "hi" ? HI_DICT[CALC_MONTH_NAMES[i]] : CALC_MONTH_NAMES[i]; }
+function calcMonthIndex(word) { return CALC_MONTH_NAMES.findIndex(n => n.toLowerCase() === word.toLowerCase() || HI_DICT[n] === word); }
+function calcMonthText(fromIdx, toIdx) {
+  return (toIdx === null || toIdx === fromIdx) ? calcMonthName(fromIdx) : `${calcMonthName(fromIdx)} ${APP_LANG === "hi" ? "से" : "to"} ${calcMonthName(toIdx)}`;
+}
 /* If a Details cell's text looks like "January to February" (range) or just
    "January" (single month), returns the month index/indices so the row's
    From/To selects can be pre-filled on re-render. */
 function parseCalcMonthRange(text) {
   if (!text) return null;
-  text = text.replace(/\s+(Fee|Transport|Discount)\s*$/i, "");
-  const rangeMatch = /^\s*([A-Za-z]+)\s+to\s+([A-Za-z]+)\s*$/i.exec(text);
+  const body = text.replace(CALC_WORD_RE, "").trim();
+  const rangeMatch = /^(\S+)\s+(?:to|से)\s+(\S+)$/i.exec(body);
   if (rangeMatch) {
-    const fromIdx = CALC_MONTH_NAMES.findIndex(n => n.toLowerCase() === rangeMatch[1].toLowerCase());
-    const toIdx = CALC_MONTH_NAMES.findIndex(n => n.toLowerCase() === rangeMatch[2].toLowerCase());
+    const fromIdx = calcMonthIndex(rangeMatch[1]);
+    const toIdx = calcMonthIndex(rangeMatch[2]);
     if (fromIdx === -1 || toIdx === -1) return null;
     return { fromIdx, toIdx };
   }
-  const singleIdx = CALC_MONTH_NAMES.findIndex(n => n.toLowerCase() === (text || "").trim().toLowerCase());
+  const singleIdx = calcMonthIndex(body);
   if (singleIdx !== -1) return { fromIdx: singleIdx, toIdx: null };
   return null;
+}
+/* Apne-aap wale text ko current bhasha me likhta hai; haath se likha text waisa hi rehta hai.
+   wordIdx: Row 3/4/5 ka shabd (baaki row me -1) */
+function localizeCalcDetail(text, wordIdx) {
+  const t = (text || "").trim();
+  const wm = CALC_WORD_RE.exec(t);
+  const word = wordIdx >= 0 ? wordIdx : (wm ? calcWordIndex(wm[1]) : -1);
+  if (!t) return word >= 0 ? calcWord(word) : "";
+  const range = parseCalcMonthRange(t);
+  if (range) return calcMonthText(range.fromIdx, range.toIdx) + (word >= 0 ? ` ${calcWord(word)}` : "");
+  if (wm && !t.replace(CALC_WORD_RE, "").trim()) return calcWord(calcWordIndex(wm[1]));
+  return text;
 }
 /* Safely evaluates a +,-,*,/,% arithmetic expression typed by the user.
    "N%" is treated as "N/100" (e.g. 500*10% -> 500*(10/100) = 50), not modulo.
@@ -5575,11 +5598,140 @@ function renderPassbookStatementPanel() {
     });
   }
 }
+/* Calculation Corner: ek se adhik saved chart ka WhatsApp text, ant me sabka Grand Total */
+function calcChartShareLines(sheet) {
+  let total = 0;
+  const lines = [];
+  sheet.rows.forEach((row, ri) => {
+    if ((sheet.statuses[ri] || "open") === "close") return;
+    const result = evaluateCalcExpression(row[0]);
+    if (result === null) return;
+    total += result;
+    const money = v => (v < 0 ? "-" : "") + fmtINR(Math.abs(v));
+    const expr = (row[0] || "").trim().replace(/^-\s*/, "").replace(/\s*\*\s*/g, "×");
+    const detail = localizeCalcDetail(row[1], -1).trim() || (APP_LANG === "hi" ? "रकम" : "Amount");
+    lines.push({ detail, expr: /^\d+(\.\d+)?$/.test(expr) ? "" : `(${expr})`, amount: money(result), value: result });
+  });
+  return { lines, total };
+}
+/* picks = [{cls, sheet}] — "+ जोड़ें" dabate samay chart ki jo halat thi uski copy (ek chart kai baar bhi) */
+/* Vivaran bayen, rakam dayen (monospace block me column jaisa) */
+const CALC_SHARE_WIDTH = 28;
+function calcShareRow(detail, expr, amount) {
+  const len = t => t.replace(/\p{Mn}/gu, "").length; // Hindi ki matra jagah nahi leti
+  const fill = (left, right) => left + " ".repeat(Math.max(CALC_SHARE_WIDTH - len(left) - len(right), 1)) + right;
+  const full = expr ? `${detail} ${expr}` : detail;
+  if (len(full) + len(amount) < CALC_SHARE_WIDTH) return fill(full, amount);
+  // lamba vivaran: pehli line me naam, agli line me hisaab aur dayen rakam
+  return detail + "\n" + fill(expr ? `  ${expr}` : "", amount);
+}
+function buildCalcChartsShareText(picks) {
+  const hi = APP_LANG === "hi";
+  const money = v => (v < 0 ? "-" : "") + fmtINR(Math.abs(v));
+  const rule = "━━━━━━━━━━━━━━";
+  const parts = [], totals = [];
+  picks.forEach(({ cls, sheet }, i) => {
+    const { lines, total } = calcChartShareLines(sheet);
+    if (!lines.length) return;
+    totals.push(total);
+    const name = (sheet.chartType || "").trim() || `Chart ${i + 1}`;
+    const row = l => calcShareRow(l.detail, l.expr, l.amount);
+    const rule2 = "-".repeat(CALC_SHARE_WIDTH);
+    const plus = lines.filter(l => l.value >= 0), minus = lines.filter(l => l.value < 0);
+    let table;
+    if (plus.length && minus.length) { // pehle poora total, phir chhoot minus, phir kul
+      const sub = `=${money(plus.reduce((t, l) => t + l.value, 0))}`;
+      table = [...plus.map(row), rule2, calcShareRow("", "", sub), ...minus.map(row), rule2];
+    } else {
+      table = lines.map(row);
+      if (lines.length > 1) table.push(rule2);
+    }
+    if (lines.length > 1) table.push(calcShareRow(hi ? "कुल" : "Total", "", money(total)));
+    const block = [`📋 *${name}* (${/^class\b/i.test(cls) ? "" : (hi ? "कक्षा " : "Class ")}${cls})`, "```" + table.join("\n") + "```"];
+    parts.push(block.join("\n"));
+  });
+  if (!parts.length) return "";
+  const out = [parts.join("\n\n")];
+  if (totals.length > 1) {
+    const grand = totals.reduce((t, v) => t + v, 0);
+    const sum = totals.map((v, i) => i === 0 ? money(v) : `${v < 0 ? "-" : "+"} ${fmtINR(Math.abs(v))}`).join(" ");
+    out.push(rule, `💰 *${hi ? "कुल योग" : "Grand Total"}*`, `${sum} = *${money(grand)}*`);
+  }
+  return out.join("\n");
+}
+function calcPickedList() { return state.calcPicked || (state.calcPicked = []); }
+function calcPickBarHtml() {
+  const list = calcPickedList();
+  if (!list.length) return "";
+  const btn = "border-radius:3px;padding:6px 10px;font-size:11.5px;font-family:'IBM Plex Mono',monospace;cursor:pointer;";
+  return `<div id="calcPickBar" style="border:1px solid #1E7A3E;border-radius:4px;padding:6px 8px;margin-bottom:6px;">
+    <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:6px;">${list.map((p, i) => {
+      const t = calcChartShareLines(p.sheet).total;
+      return `<div style="display:flex;align-items:center;gap:8px;font-size:12px;">
+      <span style="flex:1;min-width:0;">${i + 1}. ${escapeHtml((p.sheet.chartType || "").trim() || `Chart ${i + 1}`)} (${escapeHtml(p.cls)})</span>
+      <b style="color:#9B3437;">${t < 0 ? "-" : ""}${escapeHtml(fmtINR(Math.abs(t)))}</b>
+      <button type="button" class="calcPickRemoveBtn" data-i="${i}" title="Hatayein" style="${btn}background:transparent;color:#9B3437;border:1px solid #D9CBA3;">✕</button>
+    </div>`;
+    }).join("")}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" id="calcShareWaBtn" style="${btn}background:#1E7A3E;color:#fff;border:none;">WhatsApp भेजें (${list.length})</button>
+      <button type="button" id="calcShareCopyBtn" style="${btn}background:transparent;color:#1F2A44;border:1px solid #B7A97E;">Copy text</button>
+    </div>
+    <p id="calcShareMsg" style="font-size:11.5px;color:#9B3437;margin:4px 0 0;"></p>
+  </div>`;
+}
+function bindCalcPick(cls, sheet) {
+  const add = document.getElementById("calcPickAddBtn");
+  if (add) add.addEventListener("click", () => {
+    // is samay ki halat ki alag copy; baad ke badlav is copy ko nahi badalte
+    const copy = cloneCalcSheet(sheet);
+    copy.chartType = sheet.chartType || "";
+    if (!calcChartShareLines(copy).lines.length) { window.alert("Is chart me koi Open rakam nahi hai."); return; }
+    calcPickedList().push({ cls, sheet: copy });
+    renderCalcCornerPanel();
+    if (state.selectMode) renderSelectionPanel();
+  });
+  document.querySelectorAll(".calcPickRemoveBtn").forEach(b => b.addEventListener("click", () => {
+    calcPickedList().splice(parseInt(b.dataset.i, 10), 1);
+    renderCalcCornerPanel();
+    if (state.selectMode) renderSelectionPanel();
+  }));
+  const getText = () => {
+    const msg = document.getElementById("calcShareMsg");
+    const text = buildCalcChartsShareText(calcPickedList());
+    msg.textContent = text ? "" : "Chune hue chart me koi Open rakam nahi hai.";
+    return text;
+  };
+  /* Agar fee register me students select hain (same mobile), to unka bill + ye chart ek hi message me */
+  const withStudents = () => {
+    if (!state.selectMode || !state.selectedIds.size) return null;
+    const m = buildSelectedMergedWhatsApp();
+    if (!m.href) { document.getElementById("calcShareMsg").textContent = m.reason || ""; return false; }
+    return m;
+  };
+  const wa = document.getElementById("calcShareWaBtn");
+  if (wa) wa.addEventListener("click", () => {
+    const m = withStudents();
+    if (m === false) return;
+    if (m) { window.open(m.href, "_blank"); return; }
+    const text = getText();
+    if (text) window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
+  });
+  const copy = document.getElementById("calcShareCopyBtn");
+  if (copy) copy.addEventListener("click", async () => {
+    const m = withStudents();
+    if (m === false) return;
+    const text = m ? m.text : getText();
+    if (!text) return;
+    try { await navigator.clipboard.writeText(text); document.getElementById("calcShareMsg").textContent = "Text copy ho gaya."; }
+    catch (e) { window.prompt("Text copy karein:", text); }
+  });
+}
 function buildCalcCornerNode(className, sheet) {
   const allRows = sheet.rows || [];
   const statuses = sheet.statuses || [];
   const rows = allRows.filter((row, ri) => (statuses[ri] || "open") !== "close"
-    && ((row[0] || "").toString().trim() || !["", "Fee", "Transport", "Discount"].includes((row[1] || "").toString().trim())));
+    && ((row[0] || "").toString().trim() || !["", ...CALC_WORDS.flat()].includes((row[1] || "").toString().trim())));
   const hasRows = rows.length && rows.some(r => (r[0] || "").toString().trim());
   const total = rows.reduce((s, row) => { const r = evaluateCalcExpression(row[0]); return s + (r || 0); }, 0);
   const tableHtml = !hasRows ? `<p style="font-size:13px;color:#6B5F4B;margin-top:14px;">There's no data in this chart yet.</p>` : `
@@ -9481,7 +9633,7 @@ function renderFeeChartTemplatePanel() {
 /* Calculation Corner: Row 3 me Fee ki aur Row 4 me Transport ki rakam (saved Fee Charts se) × 1..12 */
 const CALC_RATE_ROWS = { 2: "fee", 3: "transport", 4: "fee" };
 const CALC_MINUS_ROW = 4; // Row 5 (Discount): rakam minus me
-const CALC_ROW_LABELS = { 2: "Fee", 3: "Transport", 4: "Discount" };
+const CALC_ROW_WORD = { 2: 0, 3: 1, 4: 2 }; // Row 3/4/5 -> CALC_WORDS
 /* Stationery (book/diary) wala chart: uski rakam is suchi me nahi aati */
 const CALC_STATIONERY_RE = /station[ae]ry|\bbooks?\b|\bdairy\b|\bdiary\b|स्टेशनरी|किताब|डायरी/i;
 function isStationeryChart(type, sheet) {
@@ -9510,7 +9662,7 @@ function calcRatePickerHtml(ri, expr) {
   const category = CALC_RATE_ROWS[ri];
   if (!category) return "";
   const rates = getCalcFeeRates(category);
-  const name = ri === CALC_MINUS_ROW ? "Discount" : (category === "fee" ? "Fee" : "Transport");
+  const name = calcWord(ri === CALC_MINUS_ROW ? 2 : (category === "fee" ? 0 : 1));
   if (!rates.length) return `<div style="font-size:9px;color:#9B3437;margin-top:3px;">Fee Chart me ${name} rakam nahi mili</div>`;
   const m = /^\s*-?\s*(\d+(?:\.\d+)?)\s*(?:\*\s*(\d+))?\s*$/.exec(expr || "");
   const css = "font-size:10px;width:100%;min-width:0;padding:2px;margin-top:3px;border:1px solid #D9CBA3;border-radius:3px;background:#FBF7EC;color:#1F2A44;";
@@ -9554,11 +9706,7 @@ function calcSheetTableHtml(sheet, selectMode, selectedRows) {
           const resultText = result === null ? "" : (Number.isInteger(result) ? String(result) : String(Math.round(result * 100) / 100));
           const st = statuses[ri] || "open";
           /* Row 3 = Fee, Row 4 = Transport; chuna gaya mahina inke pahale aata hai */
-          const rowLabel = CALC_ROW_LABELS[ri];
-          if (rowLabel) {
-            if (!row[1]) row[1] = rowLabel;
-            else if (!/(Fee|Transport|Discount)\s*$/i.test(row[1]) && parseCalcMonthRange(row[1])) row[1] = `${row[1].trim()} ${rowLabel}`;
-          }
+          row[1] = localizeCalcDetail(row[1], ri in CALC_ROW_WORD ? CALC_ROW_WORD[ri] : -1);
           const monthRange = parseCalcMonthRange(row[1]);
           return `
           <tr style="border-top:1px solid #EDE3C2;">
@@ -9700,10 +9848,14 @@ function renderCalcCornerPanel() {
       <input id="calcCornerTypeInput" class="rule-input" value="${escapeAttr(workingSheet.chartType)}" placeholder="the chart will be saved under this name" style="font-size:13px;width:100%;box-sizing:border-box;" />
     </div>
     <div style="margin-top:6px;margin-bottom:4px;display:flex;align-items:center;justify-content:space-between;">
-      <label class="stamp" style="font-size:10.5px;color:#6B5F4B;text-transform:uppercase;letter-spacing:0.4px;">Sheet</label>
+      <span style="display:flex;align-items:center;gap:14px;">
+        <label class="stamp" style="font-size:10.5px;color:#6B5F4B;text-transform:uppercase;letter-spacing:0.4px;">Sheet</label>
+        <button type="button" id="calcPickAddBtn" style="background:#1E7A3E;color:#fff;border:none;border-radius:3px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">＋ जोड़ें</button>
+      </span>
       <button id="calcCornerSelectModeBtn" style="background:${selectMode ? "#1F2A44" : "transparent"};color:${selectMode ? "#F3ECDA" : "#1F2A44"};border:1px solid #B7A97E;border-radius:3px;padding:5px 10px;font-size:11.5px;font-family:'IBM Plex Mono',monospace;cursor:pointer;">${selectMode ? "Cancel Select" : "Select Rows"}</button>
 
     </div>
+    ${calcPickBarHtml()}
     <div id="calcCornerSheetWrap">
       ${calcSheetTableHtml(workingSheet, selectMode, state.calcCornerSelectedRows)}
     </div>
@@ -9723,6 +9875,7 @@ function renderCalcCornerPanel() {
     <p id="calcCornerSavedMsg" style="font-size:11.5px;color:#1F2A44;margin:8px 0 0;display:none;">Saved on this device — available next time you open Calculation Corner for Class ${escapeHtml(cls)}.</p>
     ${typeList.length ? `<p style="font-size:11px;color:#6B5F4B;margin-top:10px;">Class ${escapeHtml(cls)} ke saved charts: ${typeList.map(t => `<span class="stamp" style="background:#F3ECDA;border:1px solid #D9CBA3;border-radius:3px;padding:2px 6px;margin-right:4px;color:#1F2A44;">${escapeHtml(t)}</span>`).join("")}</p>` : ""}
   `;
+  bindCalcPick(cls, workingSheet);
   const classSelEl = document.getElementById("calcCornerClassSel");
   if (classSelEl) {
     classSelEl.addEventListener("change", (e) => {
@@ -9923,16 +10076,12 @@ function renderCalcCornerPanel() {
       const toSel = wrap.querySelector(`.calcMonthToSel[data-row="${ri}"]`);
       if (!fromSel || !toSel) return;
       let text;
-      if (fromSel.value !== "" && toSel.value !== "" && fromSel.value !== toSel.value) {
-        text = `${CALC_MONTH_NAMES[parseInt(fromSel.value, 10)]} to ${CALC_MONTH_NAMES[parseInt(toSel.value, 10)]}`;
-      } else if (fromSel.value !== "") {
-        text = CALC_MONTH_NAMES[parseInt(fromSel.value, 10)];
-      } else if (toSel.value !== "") {
-        text = CALC_MONTH_NAMES[parseInt(toSel.value, 10)];
-      } else {
-        return;
-      }
-      if (CALC_ROW_LABELS[ri]) text += ` ${CALC_ROW_LABELS[ri]}`;
+      const f = fromSel.value === "" ? null : parseInt(fromSel.value, 10);
+      const t = toSel.value === "" ? null : parseInt(toSel.value, 10);
+      if (f !== null) text = calcMonthText(f, t);
+      else if (t !== null) text = calcMonthName(t);
+      else return;
+      if (ri in CALC_ROW_WORD) text += ` ${calcWord(CALC_ROW_WORD[ri])}`;
       workingSheet.rows[ri][1] = text;
       const descInput = wrap.querySelector(`.calcDescInput[data-row="${ri}"]`);
       if (descInput) descInput.value = text;
@@ -10823,19 +10972,24 @@ function buildSelectedMergedWhatsApp() {
     const blocks = computeMultiBillBlocks(entry, getMultiBillDraft(entry));
     return { entry, blocks, total: multiBillGrandTotal(blocks) };
   }).filter(p => p.total > 0);
+  /* Calculation Corner me jo chart "जोड़ें" se chune gaye (jaise naya admission wala bachha) wo bhi saath me */
+  const calcParts = calcPickedList().map((p, i) => ({ text: buildCalcChartsShareText([p]), total: calcChartShareLines(p.sheet).total })).filter(p => p.text);
   const lockedNote = locked.length ? `🔒 ${locked.length} student ka message lock hai, wo shamil nahi.` : "";
-  if (!parts.length) return { reason: lockedNote || "Selected students ka koi dues nahi hai." };
-  const lines = parts.map(p => buildMultiChartBillText(p.entry, p.blocks));
-  if (parts.length > 1) {
-    const sum = parts.reduce((t, p) => t + p.total, 0);
-    const n = parts.length;
+  if (!parts.length && !calcParts.length) return { reason: lockedNote || "Selected students ka koi dues nahi hai." };
+  const lines = [...parts.map(p => buildMultiChartBillText(p.entry, p.blocks)), ...calcParts.map(p => p.text)];
+  const allTotals = [...parts.map(p => p.total), ...calcParts.map(p => p.total)];
+  if (allTotals.length > 1) {
+    const sum = allTotals.reduce((t, v) => t + v, 0);
+    const n = allTotals.length;
     const label = APP_LANG === "hi"
       ? `${["", "", "दो", "तीन", "चार", "पाँच", "छह", "सात", "आठ", "नौ", "दस"][n] || n} बच्चों का कुल`
       : `${["", "", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"][n] || n} children's total`;
-    lines.push(`${label}:\n${parts.map(p => Math.round(p.total)).join(" + ")} = ${fmtINR(sum)}`);
+    lines.push(`${label}:\n${allTotals.map(v => Math.round(v)).join(" + ")} = ${fmtINR(sum)}`);
   }
   return {
     href: buildWhatsAppLink(selected[0].mobile, lines.join("\n\n")),
+    text: lines.join("\n\n"),
+    calcCount: calcParts.length,
     ids: parts.map(p => p.entry.id),
     note: [lockedNote, selected.length - locked.length > parts.length ? "Bina dues wale students shamil nahi." : ""].filter(Boolean).join(" "),
   };
@@ -10863,7 +11017,7 @@ function renderSelectionPanel() {
         <button id="exportXlsxBtn" ${count === 0 ? "disabled" : ""} style="display:flex;align-items:center;gap:6px;background:#1D6F42;color:#F3ECDA;border:none;border-radius:3px;padding:8px 14px;font-size:12.5px;font-family:'IBM Plex Mono',monospace;cursor:${count === 0 ? "not-allowed" : "pointer"};opacity:${count === 0 ? 0.5 : 1};">${icon("filetext", { size: 14 })} Save as Excel</button>
         <button id="exportFeeChartPdfBtn" ${count === 0 ? "disabled" : ""} style="display:flex;align-items:center;gap:6px;background:#7A4B1E;color:#F3ECDA;border:none;border-radius:3px;padding:8px 14px;font-size:12.5px;font-family:'IBM Plex Mono',monospace;cursor:${count === 0 ? "not-allowed" : "pointer"};opacity:${count === 0 ? 0.5 : 1};">${icon("filetext", { size: 14 })} Fee Chart PDF</button>
         <button id="shareImageBtn" ${count === 0 ? "disabled" : ""} style="display:flex;align-items:center;gap:6px;background:#1F2A44;color:#F3ECDA;border:none;border-radius:3px;padding:8px 14px;font-size:12.5px;font-family:'IBM Plex Mono',monospace;cursor:${count === 0 ? "not-allowed" : "pointer"};opacity:${count === 0 ? 0.5 : 1};">${icon("image", { size: 14 })} Share as Image</button>
-        ${merged.href ? `<a id="mergedWaBtn" href="${merged.href}" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:6px;background:#128C7E;color:#fff;border-radius:3px;padding:8px 14px;font-size:12.5px;font-family:'IBM Plex Mono',monospace;text-decoration:none;">WhatsApp Text (Merge ${merged.ids.length})</a>` : ""}
+        ${merged.href ? `<a id="mergedWaBtn" href="${merged.href}" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:6px;background:#128C7E;color:#fff;border-radius:3px;padding:8px 14px;font-size:12.5px;font-family:'IBM Plex Mono',monospace;text-decoration:none;">WhatsApp Text (Merge ${merged.ids.length + (merged.calcCount || 0)})</a>` : ""}
         ${merged.note || merged.reason ? `<span style="flex-basis:100%;font-size:11px;color:#9B3437;">${escapeHtml(merged.note || merged.reason)}</span>` : ""}
         <button id="bulkMsgBtn" ${count === 0 ? "disabled" : ""} title="Opens each selected student's WhatsApp/SMS one by one — you just tap Send in each" style="display:flex;align-items:center;gap:6px;background:#25D366;color:#fff;border:none;border-radius:3px;padding:8px 14px;font-size:12.5px;font-family:'IBM Plex Mono',monospace;cursor:${count === 0 ? "not-allowed" : "pointer"};opacity:${count === 0 ? 0.5 : 1};">${icon("messageCircle", { size: 14 })} Send Messages</button>
         ${state.isGuestMode ? "" : `<button id="externalExportBtn" ${count === 0 ? "disabled" : ""} title="Selected students ka data ek doosre app ke Supabase project mein bhejo" style="display:flex;align-items:center;gap:6px;background:#6B5F4B;color:#F3ECDA;border:none;border-radius:3px;padding:8px 14px;font-size:12.5px;font-family:'IBM Plex Mono',monospace;cursor:${count === 0 ? "not-allowed" : "pointer"};opacity:${count === 0 ? 0.5 : 1};">${icon("share", { size: 14 })} Export to App</button>`}
