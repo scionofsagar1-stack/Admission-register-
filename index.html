@@ -11169,7 +11169,7 @@ function renderSelectionPanel() {
   const exportBtn = document.getElementById("exportPdfBtn");
   if (exportBtn) exportBtn.addEventListener("click", exportSelectedToPdf);
   const exportFeeChartPdfBtn = document.getElementById("exportFeeChartPdfBtn");
-  if (exportFeeChartPdfBtn) exportFeeChartPdfBtn.addEventListener("click", exportSelectedFeeChartsPdf);
+  if (exportFeeChartPdfBtn) exportFeeChartPdfBtn.addEventListener("click", showFeeChartPdfOptions);
   const exportXlsxBtn = document.getElementById("exportXlsxBtn");
   if (exportXlsxBtn) exportXlsxBtn.addEventListener("click", exportSelectedToExcel);
   const shareBtn = document.getElementById("shareImageBtn");
@@ -11607,19 +11607,31 @@ async function exportSelectedToExcel() {
    Paid / Close wale month me "Paid" / "Close" likha aata hai, Pending wale khali rehte hain.
    Per month Fees = us class ka sabse common monthly fee; Transport fee har student ka apna alag. */
 const FC_MONTH_ABBR = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
-function feeChartMonthGrid(entry) {
+function feeChartMonthGrid(entry, split) {
   const sheet = normalizeFeeSheet(entry.feeChart);
   const amountIdx = getFeeChartAmountColIndex(sheet);
   const monthIdx = getFeeChartMonthColIndex(sheet);
   const cells = { fee: Array.from({ length: 12 }, () => []), transport: Array.from({ length: 12 }, () => []) };
   const extras = [];
+  /* Alag columns: LSP (pichhle session ka baaki / bina mahine wali row), B.Fee (board fee), Exc (experiment) */
+  const sp = { lsp: { fee: [], transport: [] }, bfee: { fee: [], transport: [] }, exam: { fee: [], transport: [] }, exc: { fee: [], transport: [] }, dead: { fee: [], transport: [] } };
+  const DEAD_RE = /develop|devlop|admission/i;
+  const hasDeAd = !!split && sheet.rows.some((row, ri) => row.some(c => String(c || "").trim()) && getFeeChartRowMonthIndex(sheet, ri) === 0 && DEAD_RE.test(feeChartRowHead(sheet, ri, amountIdx, monthIdx)));
+  const totals = { fee: 0, transport: 0 };
   sheet.rows.forEach((row, ri) => {
     if (!row.some(c => String(c || "").trim())) return;
     const cat = feeChartRowCategory(sheet, ri, amountIdx, monthIdx);
     const amount = feeChartRowAmount(sheet, ri, amountIdx);
     const status = sheet.statuses[ri] || "pending";
+    if (!SETTLED_STATUSES.includes(status)) totals[cat] += amount;
     const mi = getFeeChartRowMonthIndex(sheet, ri);
-    if (mi >= 0) cells[cat][mi].push({ amount, status });
+    const headTxt = feeChartRowHead(sheet, ri, amountIdx, monthIdx);
+    if (split && /board/i.test(headTxt)) sp.bfee[cat].push({ amount, status });
+    else if (split && /exam/i.test(headTxt)) sp.exam[cat].push({ amount, status });
+    else if (split && /experiment/i.test(headTxt)) sp.exc[cat].push({ amount, status });
+    else if (hasDeAd && mi === 0) sp.dead[cat].push({ amount, status });
+    else if (split && mi < 0) sp.lsp[cat].push({ amount, status });
+    else if (mi >= 0) cells[cat][mi].push({ amount, status });
     else extras.push({ label: feeChartRowDetail(sheet, ri, amountIdx) || `Row ${ri + 1}`, amount, status, cat });
   });
   const merge = (list) => {
@@ -11629,7 +11641,9 @@ function feeChartMonthGrid(entry) {
     const amount = (status === "pending" ? list.filter(x => x.status === "pending") : list).reduce((a, x) => a + (x.amount || 0), 0);
     return { status, amount };
   };
-  return { fee: cells.fee.map(merge), transport: cells.transport.map(merge), extras };
+  const spm = {};
+  Object.keys(sp).forEach(k => { spm[k] = { fee: merge(sp[k].fee), transport: merge(sp[k].transport) }; });
+  return { fee: cells.fee.map(merge), transport: cells.transport.map(merge), extras, sp: spm, totals };
 }
 function fcModeAmount(amounts) {
   const cnt = new Map();
@@ -11642,7 +11656,37 @@ function fcFmt(n) { return n == null ? "—" : "Rs. " + (Math.round(n * 100) / 1
 /* A4 portrait par ek page me jyada se jyada students: ek hi Class + Section + Session ke students ek group me aate hain,
    aur group ki detail (Class / Section / Per month Fees / Session) sirf ek baar upar band me likhi jaati hai.
    Har student 2 chhoti rows leta hai: Fees aur Transport. */
-function exportSelectedFeeChartsPdf() {
+/* Chart PDF banane se pehle pop-up: kaun sa column chahiye (abhi sirf "Total") */
+function showFeeChartPdfOptions() {
+  if (!getSelectedEntriesSorted().length) return;
+  let showTotal = true, showTransport = true;
+  try { showTotal = localStorage.getItem("fc_pdf_show_total") !== "0"; showTransport = localStorage.getItem("fc_pdf_show_transport") !== "0"; } catch (e) {}
+  const old = document.getElementById("fcPdfOptOverlay"); if (old) old.remove();
+  const ov = document.createElement("div");
+  ov.id = "fcPdfOptOverlay";
+  ov.style.cssText = "position:fixed;inset:0;z-index:100003;background:rgba(31,42,68,.55);display:flex;align-items:center;justify-content:center;padding:16px;";
+  ov.innerHTML = `<div style="background:#FBF7EC;border:1px solid #B7A97E;border-radius:6px;width:100%;max-width:340px;padding:16px;font-family:'IBM Plex Mono',monospace;">
+    <div style="font-family:'Zilla Slab',serif;font-weight:700;font-size:17px;color:#1F2A44;margin-bottom:10px;">Chart PDF</div>
+    <label style="display:flex;align-items:center;gap:10px;font-size:14px;color:#1F2A44;padding:8px 0;cursor:pointer;"><input type="checkbox" id="fcOptTotal" ${showTotal ? "checked" : ""} style="width:20px;height:20px;" /> Total column dikhayein</label>
+    <label style="display:flex;align-items:center;gap:10px;font-size:14px;color:#1F2A44;padding:8px 0;cursor:pointer;"><input type="checkbox" id="fcOptTransport" ${showTransport ? "checked" : ""} style="width:20px;height:20px;" /> Transport row dikhayein</label>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+      <button type="button" id="fcOptCancel" style="background:transparent;color:#1F2A44;border:1px solid #B7A97E;border-radius:3px;padding:8px 14px;font-size:13px;cursor:pointer;">Cancel</button>
+      <button type="button" id="fcOptOk" style="background:#9B3437;color:#F3ECDA;border:none;border-radius:3px;padding:8px 14px;font-size:13px;cursor:pointer;">PDF banayein</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+  ov.querySelector("#fcOptCancel").addEventListener("click", () => ov.remove());
+  ov.querySelector("#fcOptOk").addEventListener("click", () => {
+    const v = ov.querySelector("#fcOptTotal").checked;
+    const tr = ov.querySelector("#fcOptTransport").checked;
+    try { localStorage.setItem("fc_pdf_show_total", v ? "1" : "0"); localStorage.setItem("fc_pdf_show_transport", tr ? "1" : "0"); } catch (e) {}
+    ov.remove();
+    exportSelectedFeeChartsPdf({ showTotal: v, showTransport: tr });
+  });
+}
+function exportSelectedFeeChartsPdf(opts) {
+  const showTotal = !opts || opts.showTotal !== false;
+  const showTransport = !opts || opts.showTransport !== false;
   const selected = getSelectedEntriesSorted();
   if (!selected.length) return;
   if (!window.jspdf) { alert("PDF library is not loaded. Please check your internet and try again."); return; }
@@ -11651,7 +11695,27 @@ function exportSelectedFeeChartsPdf() {
   const pageW = doc.internal.pageSize.getWidth(), pageH = doc.internal.pageSize.getHeight();
   const NAVY = [31, 42, 68], MUTED = [107, 95, 75], GREEN = [30, 122, 62], GREY = [107, 95, 75], CREAM = [243, 236, 218], ALT = [251, 247, 236];
   const mx = 20, top = 22, bottom = 22, W = pageW - mx * 2;
-  const numW = 18, stuW = 150, typeW = 46, cw = (W - numW - stuW - typeW) / 12, rh = 19, headH = 16, bandH = 24;
+  const numW = 18, stuW = 130, typeW = 46, rh = 19, headH = 16, bandH = 24;
+  // Columns (sirf wahi jo us group ke kisi student me ho): LSP | B.Fee | De/Ad+Apr | Apr..Mar | Exam | Exc | Total
+  const dataW = W - numW - stuW - typeW;
+  const SP_DEF = { lsp: ["LSP", 24], bfee: ["B.Fee", 26], dead: ["De/Ad+Apr", 36], exam: ["Exam", 26], exc: ["Exc", 24] };
+  const fcBuildCols = (grids) => {
+    const used = k => grids.some(g => g.sp[k].fee || (showTransport && g.sp[k].transport));
+    const hasDead = used("dead");
+    const sp = ["lsp", "bfee"].filter(used).map(k => ({ k, t: SP_DEF[k][0], w: SP_DEF[k][1] }));
+    const sp2 = ["exam", "exc"].filter(used).map(k => ({ k, t: SP_DEF[k][0], w: SP_DEF[k][1] }));
+    const spW = [...sp, ...sp2].reduce((t, c) => t + c.w, 0);
+    const aprW = hasDead ? SP_DEF.dead[1] : 0;
+    const totW = showTotal ? 36 : 0;
+    const mw = Math.max(15, Math.min(showTotal ? 20 : 24, Math.floor((dataW - spW - totW - aprW) / (hasDead ? 11 : 12))));
+    // Development/Admission + April ek hi column me: April wale column ka naam "De/Ad+Apr" ho jata hai
+    const cols = [...sp, ...FC_MONTH_ABBR.map((m, i) => (i === 0 && hasDead ? { k: "m", i, t: SP_DEF.dead[0], w: aprW } : { k: "m", i, t: m, w: mw })), ...sp2, ...(showTotal ? [{ k: "tot", t: "Total", w: 0 }] : [])];
+    cols[cols.length - 1].w = dataW - cols.slice(0, -1).reduce((t, c) => t + c.w, 0);
+    let x = mx + numW + stuW + typeW;
+    cols.forEach(c => { c.x = x; x += c.w; });
+    return cols;
+  };
+  let FC_COLS = fcBuildCols([]);
   const colorHex = (c) => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
   const txt = (str, x, y, o = {}) => {
     const size = o.size || 8, c = o.color || NAVY;
@@ -11700,7 +11764,7 @@ function exportSelectedFeeChartsPdf() {
     if (segStart == null || y <= segStart) { segStart = null; return; }
     const xs = [mx + numW, mx + numW + stuW, mx + numW + stuW + typeW];
     xs.forEach(x => line(x, segStart, x, y, 0.4));
-    for (let i = 1; i < 12; i++) line(mx + numW + stuW + typeW + cw * i, segStart, mx + numW + stuW + typeW + cw * i, y, 0.25);
+    FC_COLS.slice(1).forEach(c => line(c.x, segStart, c.x, y, 0.25));
     doc.setDrawColor(NAVY[0], NAVY[1], NAVY[2]); doc.setLineWidth(0.6);
     doc.rect(mx, segStart, W, y - segStart);
     segStart = null;
@@ -11712,14 +11776,12 @@ function exportSelectedFeeChartsPdf() {
     txt(TN(e0.className) || "—", mx + 44, by, { size: 12, bold: true, color: [255, 255, 255] });
     txt("Section", mx + 120, by, { size: 9.5, color: [243, 236, 218] });
     txt(e0.section || "—", mx + 160, by, { size: 12, bold: true, color: [255, 255, 255] });
-    txt("Per month Fees", mx + 205, by, { size: 9.5, color: [243, 236, 218] });
-    txt(fcFmt(classFeeFor(e0)), mx + 285, by, { size: 12, bold: true, color: [255, 255, 255] });
     txt(`Session ${e0.session || "—"}${cont ? " (cont.)" : ""}`, mx + W - 8, by, { size: 9, color: [243, 236, 218], align: "right" });
     y += bandH;
     doc.setFillColor(CREAM[0], CREAM[1], CREAM[2]); doc.rect(mx, y, W, headH, "F");
     txt("#", mx + numW / 2, y + 11, { size: 8.5, bold: true, align: "center" });
     txt("Name / Father / Mobile", mx + numW + 5, y + 11, { size: 8.5, bold: true });
-    FC_MONTH_ABBR.forEach((m, i) => txt(m, mx + numW + stuW + typeW + cw * i + cw / 2, y + 11, { size: 8.5, bold: true, align: "center" }));
+    FC_COLS.forEach(c => txt(c.t, c.x + c.w / 2, y + 11, { size: c.t.length > 6 ? 5.5 : (c.k === "m" ? 8 : 7.5), bold: true, align: "center" }));
     line(mx, y + headH, mx + W, y + headH, 0.8);
     y += headH;
     segStart = y;
@@ -11728,6 +11790,8 @@ function exportSelectedFeeChartsPdf() {
   groups.forEach((g, gi) => {
     if (gi > 0 && y + bandH + headH + rh * 2 > pageH - bottom) { closeSeg(); doc.addPage(); y = top; }
     else if (gi > 0) y += 8;
+    g.grids = g.list.map(e => feeChartMonthGrid(e, true));
+    FC_COLS = fcBuildCols(g.grids);
     drawBandAndHead(g, false);
     g.list.forEach((e, si) => {
       // Student ke demographic lines: naam, father, mobile, address, note (note poora, kata hua nahi). Zyada lines ho to student ka block ooncha ho jata hai.
@@ -11751,9 +11815,9 @@ function exportSelectedFeeChartsPdf() {
       const addrY = addrLines.map((_, i) => (ty += DG, ty));
       const noteY = noteLines.map((_, i) => (ty += DG, ty));
       const blockH = Math.max(rh * 2, ty + 5);
-      const rowH = blockH / 2;
+      const rowH = showTransport ? blockH / 2 : blockH;
       if (y + blockH > pageH - bottom) { closeSeg(); doc.addPage(); y = top; drawBandAndHead(g, true); }
-      const grid = feeChartMonthGrid(e);
+      const grid = g.grids[si];
       const tFee = fcModeAmount(grid.transport.filter(Boolean).map(c => c.amount));
       if (si % 2 === 1) { doc.setFillColor(ALT[0], ALT[1], ALT[2]); doc.rect(mx, y, W, blockH, "F"); }
       txt(String(si + 1), mx + numW / 2, y + blockH / 2 + 3, { size: 8.5, bold: true, align: "center" });
@@ -11766,28 +11830,42 @@ function exportSelectedFeeChartsPdf() {
       // type labels
       const tx = mx + numW + stuW + 4;
       txt("Fees", tx, y + rowH / 2 + 3, { size: 8.5, bold: true });
-      txt("Transport", tx, y + rowH + rowH / 2 - 1.5, { size: 7.5, bold: true });
-      if (tFee) txt(fcFmt(tFee).replace("Rs. ", "Rs."), tx, y + rowH + rowH / 2 + 6, { size: 6.5, color: MUTED });
+      if (showTransport) txt("Transport", tx, y + rowH + rowH / 2 - 1.5, { size: 7.5, bold: true });
+      if (showTransport && tFee) txt(fcFmt(tFee).replace("Rs. ", "Rs."), tx, y + rowH + rowH / 2 + 6, { size: 6.5, color: MUTED });
       // month cells: Paid = hara khana, Close = bhura khana, Pending = halke rang me amount (watermark jaisa)
-      [[grid.fee, 0], [grid.transport, 1]].forEach(([cells, ri]) => {
+      [["fee", 0], ["transport", 1]].filter(([cat]) => showTransport || cat === "fee").forEach(([cat, ri]) => {
         const ry = y + ri * rowH;
-        cells.forEach((c, i) => {
+        FC_COLS.forEach(col => {
+          const cellX = col.x, cw = col.w;
+          if (col.k === "tot") {
+            const rd = v => String(Math.round(v * 100) / 100);
+            const ft = grid.totals.fee, tt = grid.totals.transport;
+            if (cat === "fee") {
+              if (ft > 0) txt(rd(ft), cellX + cw / 2, ry + rowH / 2 + 3, { size: 8.5, bold: true, align: "center" });
+            } else if (tt > 0) {
+              // Transport wale student: Fees total ke niche "+ transport" aur uske niche "= dono ka total"
+              txt("+" + rd(tt), cellX + cw / 2, ry + 7.5, { size: 7.5, bold: true, align: "center" });
+              line(cellX + cw * 0.22, ry + 10.5, cellX + cw * 0.78, ry + 10.5, 0.4);
+              txt("=" + rd(ft + tt), cellX + cw / 2, ry + 18, { size: 8.5, bold: true, align: "center" });
+            }
+            return;
+          }
+          const c = col.k === "m" ? ((col.i === 0 && grid.sp.dead[cat]) || grid[cat][col.i]) : grid.sp[col.k][cat];
           if (!c) return;
-          const cellX = mx + numW + stuW + typeW + cw * i;
           if (c.status === "pending") {
             if (c.amount > 0) {
               const amtStr = String(Math.round(c.amount * 100) / 100);
-              txt(amtStr, cellX + cw / 2, ry + rowH / 2 + 3, { size: amtStr.length > 5 ? 6.5 : 8, bold: false, color: [200, 182, 176], align: "center" });
+              txt(amtStr, cellX + cw / 2, ry + rowH / 2 + 3, { size: (amtStr.length > 4 || cw < 18) ? 6.5 : 8, bold: true, color: [110, 90, 84], align: "center" });
             }
             return;
           }
           const paid = c.status === "paid";
           if (paid) doc.setFillColor(214, 238, 220); else doc.setFillColor(226, 222, 214);
           doc.rect(cellX + 1, ry + 1.5, cw - 2, rowH - 3, "F");
-          txt(paid ? "Paid" : "Close", cellX + cw / 2, ry + rowH / 2 + 3, { size: 7.5, bold: true, color: paid ? GREEN : GREY, align: "center" });
+          txt(paid ? "Paid" : "Close", cellX + cw / 2, ry + rowH / 2 + 3, { size: 6.5, bold: true, color: paid ? GREEN : GREY, align: "center" });
         });
       });
-      line(mx + numW + stuW, y + rowH, mx + W, y + rowH, 0.25);
+      if (showTransport) line(mx + numW + stuW, y + rowH, mx + W, y + rowH, 0.25);
       y += blockH;
       seps.push(y);   // do students ke beech moti line (closeSeg me draw hoti hai)
     });
