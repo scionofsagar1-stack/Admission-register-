@@ -173,13 +173,13 @@ button, .btn, [role="button"] { -webkit-user-select: none; user-select: none; }
 #icon-bookopen svg{width:20px!important;height:20px!important}
 #headerInfo{font-size:11px!important;margin:2px 0 0!important;letter-spacing:.2px!important}
 #mainApp > div:first-child > div:last-child{padding:0 8px 0 0!important;gap:6px!important}
-#openCalcBtn,#openSalaryBtn,#openAttBtn{width:30px!important;height:30px!important;font-size:16px!important}
+#openCalcBtn,#openAttBtn{width:30px!important;height:30px!important;font-size:16px!important}
 #toolbar{gap:6px!important;padding:8px 8px 4px!important}
 #toolbar > div:first-child{flex:1 1 100%!important;min-width:0!important;padding-bottom:2px!important}
 #toolbar > select.stamp{flex:1 1 calc(50% - 6px)!important;min-width:0!important;width:auto!important;height:32px!important;font-size:12px!important;padding:4px 22px 4px 8px!important}
 #toolbar .btn{padding:6px 9px!important;font-size:12px!important;gap:4px!important;min-height:0!important}
 #toolbar .btn svg{width:15px!important;height:15px!important}
-#toggleSettingsMenuBtn,#toggleCalcCornerBtn{padding:6px 9px!important}
+#toggleSettingsMenuBtn,#toggleCalcCornerBtn,#toggleReportBtn{padding:6px 9px!important}
 #moreFiltersWrap{flex:1 1 100%!important;gap:6px!important;padding:6px!important;background:rgba(155,52,55,.05);border:1px solid #D9CBA3;border-radius:6px}
 #moreFiltersWrap select.stamp,#moreFiltersWrap2 > select.stamp{flex:1 1 calc(50% - 6px)!important;min-width:0!important;width:auto!important;height:32px!important;font-size:12px!important;padding:4px 22px 4px 8px!important}
 #moreFiltersWrap .btn{flex:1 1 calc(50% - 6px)!important;justify-content:center!important}
@@ -212,7 +212,6 @@ button, .btn, [role="button"] { -webkit-user-select: none; user-select: none; }
     </div>
     <div style="margin-left:auto;align-self:center;padding:0 12px 0 0;display:flex;gap:8px;">
       <button id="openCalcBtn" type="button" aria-label="Calculator" style="display:flex;align-items:center;justify-content:center;background:#217346;color:#fff;border:none;border-radius:8px;width:34px;height:34px;font-size:18px;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.25);">🧮</button>
-      <button id="openSalaryBtn" type="button" aria-label="Salary Register" style="display:flex;align-items:center;justify-content:center;background:#B8860B;color:#fff;border:none;border-radius:8px;width:34px;height:34px;font-size:18px;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.25);">💰</button>
       <button id="openAttBtn" type="button" aria-label="Attendance" style="display:flex;align-items:center;justify-content:center;background:#2B4C7E;color:#fff;border:none;border-radius:8px;width:34px;height:34px;font-size:18px;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.25);">📋</button>
     </div>
   </div>
@@ -254,6 +253,9 @@ button, .btn, [role="button"] { -webkit-user-select: none; user-select: none; }
     <button id="toggleCalcCornerBtn" type="button" class="btn" title="Calculation Corner" aria-label="Calculation Corner" style="background:transparent;color:#1F2A44;border:1px solid #B7A97E;">
       <span id="icon-calcCorner" style="display:inline-flex;"></span>
     </button>
+    <button id="toggleReportBtn" type="button" class="btn" title="Receipt / Invoice Report" aria-label="Receipt / Invoice Report" style="background:transparent;color:#1F2A44;border:1px solid #B7A97E;">
+      <span id="icon-reportMenu" style="display:inline-flex;"></span>
+    </button>
     <!-- Settings dashboard: everything except filters / New Entry / Notifications lives here -->
     <div style="position:relative;">
       <button id="toggleSettingsMenuBtn" class="btn" title="Settings" style="background:transparent;color:#1F2A44;border:1px solid #B7A97E;padding:8px 12px;">
@@ -278,8 +280,8 @@ button, .btn, [role="button"] { -webkit-user-select: none; user-select: none; }
         <button id="togglePassbookStatementBtn" class="btn" style="background:transparent;color:#1F2A44;border:1px solid #B7A97E;width:100%;margin-bottom:6px;">
           <span id="icon-passbookStatement"></span>Passbook Statement
         </button>
-        <button id="toggleReportBtn" class="btn" style="background:transparent;color:#1F2A44;border:1px solid #B7A97E;width:100%;margin-bottom:6px;">
-          <span id="icon-reportMenu"></span>Receipt / Invoice Report
+        <button id="openSalaryBtn" type="button" class="btn" style="background:transparent;color:#1F2A44;border:1px solid #B7A97E;width:100%;margin-bottom:6px;">
+          <span aria-hidden="true">💰</span> Salary Register
         </button>
         <button id="toggleMessageReportBtn" class="btn" style="background:transparent;color:#1F2A44;border:1px solid #B7A97E;width:100%;margin-bottom:6px;">
           <span id="icon-messageReportMenu"></span>Message Report
@@ -1685,6 +1687,7 @@ async function prepareQrImageDataUrl(file) {
    icon() runs many times per row and there can be hundreds of rows, so this
    was pure repeated work on every render for no benefit. */
 const ICON_PATHS = {
+  printer: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
     search: '<circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>',
     plus: '<line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>',
     x: '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>',
@@ -10466,14 +10469,46 @@ function reportPeriodLabel() {
   if (pt === "session") return `Session: ${state.reportSessionSel === "all" ? "All" : state.reportSessionSel}`;
   return "All Time";
 }
-function downloadReportPdf(invoices) {
+/* Kisi bhi jsPDF doc ko seedha print karta hai (computer: PDF print; phone: pages image bana kar) */
+async function printPdfDoc(doc, filename) {
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+  const mk = () => { const f = document.createElement("iframe"); f.setAttribute("aria-hidden", "true"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;"; return f; };
+  if (!isMobile) {
+    const url = URL.createObjectURL(doc.output("blob"));
+    const fr = mk();
+    fr.onload = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { window.open(url, "_blank"); } };
+    fr.src = url;
+    document.body.appendChild(fr);
+    setTimeout(() => { if (fr.parentNode) fr.parentNode.removeChild(fr); URL.revokeObjectURL(url); }, 120000);
+    return;
+  }
+  let pages = null;
+  try { if (await loadPdfJsLib()) pages = await pdfDocToPageImages(doc); } catch (e) { console.warn("pdf.js print failed:", e); }
+  if (!pages || !pages.length) {
+    doc.save(filename);
+    alert("Print ke liye internet chahiye (print library load nahi hui). PDF download kar di gayi hai — use khol kar print karein.");
+    return;
+  }
+  const ps = doc.internal.pageSize, wMm = (ps.getWidth() * 25.4 / 72).toFixed(2), hMm = (ps.getHeight() * 25.4 / 72).toFixed(2);
+  const fr = mk();
+  document.body.appendChild(fr);
+  const d = fr.contentDocument;
+  d.open();
+  d.write(`<!doctype html><html><head><meta charset="utf-8"><title>Print</title><style>@page{size:${wMm}mm ${hMm}mm;margin:0}html,body{margin:0;padding:0;background:#fff}img{display:block;width:${wMm}mm;height:${hMm}mm;page-break-after:always}</style></head><body>${pages.map(p => `<img src="${p}">`).join("")}</body></html>`);
+  d.close();
+  await Promise.all([...d.images].map(im => im.complete ? null : new Promise(r => { im.onload = im.onerror = r; })));
+  setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { alert("Print nahi khul paya: " + e.message); } }, 200);
+  setTimeout(() => { if (fr.parentNode) fr.parentNode.removeChild(fr); }, 180000);
+}
+function downloadReportPdf(invoices, mode) {
   const cols = state.reportColumnOrder
     .map(key => REPORT_COLUMN_DEFS.find(c => c.key === key))
     .filter(Boolean);
   if (!cols.length) { alert("Please tick at least one column to include in the PDF."); return; }
 
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  // Print: portrait (A4 kagaz par poora page bhare, tab agla page shuru ho)
+  const doc = new jsPDF({ orientation: mode === "print" ? "portrait" : "landscape", unit: "pt", format: "a4" });
   doc.setFont("helvetica", "bold");
   doc.setFontSize(16);
   doc.text("Receipt / Invoice Report", 30, 36);
@@ -10481,7 +10516,30 @@ function downloadReportPdf(invoices) {
   doc.setFontSize(9.5);
   doc.text(`Period: ${reportPeriodLabel()}     Generated: ${new Date().toLocaleString("en-IN")}`, 30, 52);
 
-  const body = invoices.map((inv, idx) => cols.map(c => c.get(inv, idx)));
+  /* Print: ek se adhik din ho to din-wise alag hisab, ek hi page par (har din ke neeche uska total) */
+  const dayKey = inv => { const d = new Date(inv.paidAt); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const dayGroups = [];
+  if (mode === "print") {
+    const map = new Map();
+    invoices.forEach(inv => { const k = dayKey(inv); if (!map.has(k)) map.set(k, []); map.get(k).push(inv); });
+    [...map.keys()].sort().forEach(k => dayGroups.push([k, map.get(k)]));
+  }
+  const dayMode = dayGroups.length > 1;
+  const dayHeadRows = new Set(), dayTotalRows = new Set();
+  const body = dayMode ? [] : invoices.map((inv, idx) => cols.map(c => c.get(inv, idx)));
+  if (dayMode) {
+    const fmtDay = k => { const [y, m, d] = k.split("-"); return `${d}/${m}/${y}`; };
+    const amtCol = cols.findIndex(c => c.key === "amount") !== -1 ? cols.findIndex(c => c.key === "amount") : cols.length - 1;
+    dayGroups.forEach(([k, list]) => {
+      dayHeadRows.add(body.length);
+      body.push([{ content: `Date: ${fmtDay(k)}`, colSpan: cols.length }]);
+      list.forEach((inv, idx) => body.push(cols.map(c => c.get(inv, idx))));
+      dayTotalRows.add(body.length);
+      const dayTotal = list.reduce((t, i) => t + i.total, 0);
+      const row = cols.map((c, ci) => ci === amtCol ? fmtINR(dayTotal) : ci === 0 ? "Total" : "");
+      body.push(row);
+    });
+  }
   if (!body.length) body.push(cols.map(c => c.key === "name" ? "No invoices in this period" : "—"));
 
   const columnStyles = {};
@@ -10494,9 +10552,14 @@ function downloadReportPdf(invoices) {
     startY: 66,
     styles: { font: "helvetica", fontSize: 8.5, cellPadding: 5 },
     headStyles: { fillColor: [155, 52, 55], textColor: 255, fontStyle: "bold" },
-    bodyStyles: { textColor: [31, 42, 68] },
+    bodyStyles: mode === "print" ? { textColor: [0, 0, 0], fontStyle: "bold" } : { textColor: [31, 42, 68] },
     columnStyles,
     margin: { left: 30, right: 30 },
+    didParseCell(data) {
+      if (data.section !== "body") return;
+      if (dayHeadRows.has(data.row.index)) { data.cell.styles.fillColor = [243, 236, 218]; data.cell.styles.fontStyle = "bold"; data.cell.styles.fontSize = 10.5; data.cell.styles.halign = "center"; data.cell.styles.textColor = [0, 0, 0]; }
+      if (dayTotalRows.has(data.row.index)) { data.cell.styles.fillColor = [233, 224, 196]; data.cell.styles.fontStyle = "bold"; data.cell.styles.fontSize = 10.5; data.cell.styles.textColor = [0, 0, 0]; }
+    },
   };
   doc.autoTable({ ...invoiceTableCfg, ...pdfAutoTableHindiHooks(invoiceTableCfg) });
 
@@ -10506,9 +10569,11 @@ function downloadReportPdf(invoices) {
   const finalY = doc.lastAutoTable.finalY + 22;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  doc.text(`Fee Total: ${fmtINR(feeTotal)}     Transport Total: ${fmtINR(transportTotal)}     Grand Total: ${fmtINR(total)}     Invoices: ${invoices.length}`, 30, finalY);
+  if (!dayMode) doc.text(`Fee Total: ${fmtINR(feeTotal)}     Transport Total: ${fmtINR(transportTotal)}     Grand Total: ${fmtINR(total)}     Invoices: ${invoices.length}`, 30, finalY);
 
-  doc.save(`invoice-report-${new Date().toISOString().slice(0, 10)}.pdf`);
+  const fname = `invoice-report-${new Date().toISOString().slice(0, 10)}.pdf`;
+  if (mode === "print") { printPdfDoc(doc, fname); return; }
+  doc.save(fname);
 }
 function exportReportCsv(invoices) {
   const cols = state.reportColumnOrder
@@ -10620,7 +10685,7 @@ function renderReportPanel() {
       </div>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
-      <button type="button" id="repDownloadPdfBtn" class="btn" style="background:#9B3437;color:#F3ECDA;border:none;">${icon("download", { size: 14 })} Download PDF</button>
+      <button type="button" id="repDownloadPdfBtn" class="btn" style="background:#9B3437;color:#F3ECDA;border:none;">${icon("printer", { size: 14 })} Print</button>
       <button type="button" id="repExportCsvBtn" class="btn" style="background:transparent;color:#1F2A44;border:1px solid #B7A97E;">${icon("filetext", { size: 14 })} Export CSV</button>
       <button type="button" id="toggleReportColumnsBtn" class="btn" style="background:transparent;color:#1F2A44;border:1px solid #B7A97E;">${icon("filetext", { size: 14 })} Columns (${state.reportColumnOrder.length})</button>
       <button type="button" id="repDaybookBtn" class="btn" style="background:#1F2A44;color:#F3ECDA;border:none;">${icon("bookopen", { size: 14 })} Daybook</button>
@@ -10698,7 +10763,7 @@ function renderReportPanel() {
   const categorySel = document.getElementById("repCategorySel");
   if (categorySel) categorySel.addEventListener("change", (e) => { state.reportCategorySel = e.target.value; renderReportPanel(); });
   const pdfBtn = document.getElementById("repDownloadPdfBtn");
-  if (pdfBtn) pdfBtn.addEventListener("click", () => downloadReportPdf(invoices));
+  if (pdfBtn) pdfBtn.addEventListener("click", () => downloadReportPdf(invoices, "print"));
   const csvBtn = document.getElementById("repExportCsvBtn");
   if (csvBtn) csvBtn.addEventListener("click", () => exportReportCsv(invoices));
   const toggleColsBtn = document.getElementById("toggleReportColumnsBtn");
@@ -15645,6 +15710,33 @@ if ("serviceWorker" in navigator) {
   }
   window.dbReload=function(){DB=load();if(OV)render();};
 
+  /* Hindi: bhasha Hindi ho to Daybook screen aur print dono Hindi me */
+  var HI_PH=[
+    ["Total Income \u2212 Total Expenditure. This closing balance becomes the next day\u2019s last day balance.","\u0915\u0941\u0932 \u0906\u092F \u2212 \u0915\u0941\u0932 \u0935\u094D\u092F\u092F\u0964 \u092F\u0939 \u0905\u0902\u0924\u093F\u092E \u0936\u0947\u0937 \u0905\u0917\u0932\u0947 \u0926\u093F\u0928 \u0915\u0940 \u092A\u093F\u091B\u0932\u0947 \u0926\u093F\u0928 \u0915\u0940 \u0936\u0947\u0937 \u0930\u093E\u0936\u093F \u092C\u0928\u0924\u093E \u0939\u0948\u0964"],
+    ["Balance (next day\u2019s last day balance)","शेष (अगले दिन की पिछले दिन की शेष राशि)"],
+    ["View only \u2014 unlock edit to fill expenses.","केवल देखने के लिए \u2014 खर्च भरने हेतु एडिट अनलॉक करें।"],
+    ["auto (previous day closing)","स्वतः (पिछले दिन का अंतिम शेष)"],
+    ["Expense (e.g. Diesel)","खर्च (जैसे डीज़ल)"],["Income (e.g. Other)","आय (जैसे अन्य)"],
+    ["Fee collection","फीस संग्रह"],["Transport collection","ट्रांसपोर्ट संग्रह"],
+    ["Last day balance","पिछले दिन की शेष राशि"],["count in daybook","डेबुक में गिनें"],
+    ["not counted","गिनती में नहीं"],["not in any range","किसी श्रेणी में नहीं"],["other classes","अन्य कक्षाएँ"],
+    ["auto from invoices","इनवॉइस से स्वतः"],["Fee class ranges","फीस कक्षा श्रेणियाँ"],
+    ["+ Add other income","+ अन्य आय जोड़ें"],["+ Add expense","+ खर्च जोड़ें"],["+ Add range","+ श्रेणी जोड़ें"],
+    ["manual <button","मैनुअल <button"],["set auto","स्वतः करें"],
+    ["Total Expenditure","कुल व्यय"],["Total Income","कुल आय"],["Closing Balance","अंतिम शेष"],["Closing balance","अंतिम शेष"],
+    ["Opening balance","प्रारंभिक शेष"],["Particulars","विवरण"],["Amount (\u20B9)","राशि (\u20B9)"],
+    ["No entries","कोई प्रविष्टि नहीं"],["Other income","अन्य आय"],["Prepared by","तैयारकर्ता"],
+    ["Authorised Signatory","अधिकृत हस्ताक्षरकर्ता"],["Generated:","तैयार किया गया:"],["Date:","दिनांक:"],
+    [">DAYBOOK<",">डेबुक<"],[" Daybook</span>"," डेबुक</span>"],[">Print</button>",">प्रिंट</button>"],
+    ['title="Remove"','title="हटाएँ"'],
+    [">Income<",">आय<"],[">Expenditure<",">व्यय<"],[">Total<",">कुल<"],[">Sr<",">क्र.<"],[">Collection<",">संग्रह<"],
+    [">to<",">से<"],[">Expense<",">खर्च<"],[">Today<",">आज<"]
+  ];
+  function hiHtml(h){
+    if(typeof APP_LANG==="undefined"||APP_LANG!=="hi")return h;
+    HI_PH.forEach(function(p){h=h.split(p[0]).join(p[1]);});
+    return h;
+  }
   var IN="border:1px solid #B7A97E;border-radius:3px;background:#FFFDF6;padding:7px 8px;font-size:13px;color:#1F2A44;";
   function rowsHtml(sec,list,minOne){
     var RO=!state.editUnlocked,arr=(list&&list.length)?list:(minOne?[{d:"",a:""}]:[]);
@@ -15711,7 +15803,7 @@ if ("serviceWorker" in navigator) {
     h+='<div>'+rowsHtml('exp',r.exp,true)+addBtn('exp','Add expense')+'</div>';
     h+='<div style="display:flex;justify-content:space-between;padding:10px 0 2px;font-weight:700;"><span>Total</span><span id="dbExpT" style="font-family:\'IBM Plex Mono\',monospace;">'+fmtINR(c.expT)+'</span></div>';
     h+='<div style="margin-top:14px;border-radius:4px;padding:12px 14px;color:#fff;background:'+(c.bal<0?'#9B3437':'#1E7A3E')+';"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9;">Balance (next day\u2019s last day balance)</div><div id="dbBal" style="font-family:\'Zilla Slab\',serif;font-weight:700;font-size:24px;">'+fmtINR(c.bal)+'</div></div>';
-    OV.querySelector("#dbBody").innerHTML=h;
+    OV.querySelector("#dbBody").innerHTML=hiHtml(h);
   }
   function recalc(){
     var c=calc(DT),a=OV.querySelector("#dbIncT"),b=OV.querySelector("#dbExpT"),l=OV.querySelector("#dbBal");
@@ -15740,7 +15832,7 @@ if ("serviceWorker" in navigator) {
   function printHtml(k){
     var r=DB.days[k]||{inc:[],exp:[]},c=calc(k),rs=(state&&state.receiptSettings)||{};
     var p=k.split("-").map(Number),dayName="";
-    try{dayName=new Date(p[0],p[1]-1,p[2]).toLocaleDateString("en-IN",{weekday:"long"});}catch(e){}
+    try{dayName=new Date(p[0],p[1]-1,p[2]).toLocaleDateString((typeof APP_LANG!=="undefined"&&APP_LANG==="hi")?"hi-IN":"en-IN",{weekday:"long"});}catch(e){}
     var BD="1px solid #555",TH="padding:7px 8px;background:#ECECEC;border:"+BD+";font-size:12px;letter-spacing:.4px;text-transform:uppercase;color:#111;";
     var TC="padding:6px 8px;border:"+BD+";font-size:13px;color:#000;";
     function tbl(title,rows,totalLabel,totalVal){
@@ -15777,7 +15869,7 @@ if ("serviceWorker" in navigator) {
     h+='<div style="font-size:11px;color:#444;margin-top:4px;">Total Income \u2212 Total Expenditure. This closing balance becomes the next day\u2019s last day balance.</div>';
     h+='<div style="display:flex;justify-content:space-between;margin-top:46px;font-size:12px;color:#000;"><div style="width:42%;border-top:1px solid #000;padding-top:4px;text-align:center;">Prepared by</div><div style="width:42%;border-top:1px solid #000;padding-top:4px;text-align:center;">Authorised Signatory</div></div>';
     h+='<div style="margin-top:14px;font-size:10px;color:#666;text-align:right;">Generated: '+new Date().toLocaleString("en-IN")+'</div>';
-    return h+'</div>';
+    return hiHtml(h+'</div>');
   }
   function printDay(k){
     MAP=incomeMap();try{CL=getClassList();}catch(e){CL=[];}
@@ -15796,7 +15888,7 @@ if ("serviceWorker" in navigator) {
     if(OV)return;
     OV=document.createElement("div");OV.id="daybookOverlay";
     OV.style.cssText="position:fixed;inset:0;z-index:100001;background:rgba(31,42,68,.55);display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);";
-    OV.innerHTML='<div style="background:#FBF7EC;width:100%;max-width:560px;height:100%;max-height:920px;display:flex;flex-direction:column;border:1px solid #B7A97E;">'
+    OV.innerHTML=hiHtml('<div style="background:#FBF7EC;width:100%;max-width:560px;height:100%;max-height:920px;display:flex;flex-direction:column;border:1px solid #B7A97E;">'
       +'<div style="display:flex;align-items:center;justify-content:space-between;background:#1F2A44;color:#F3ECDA;padding:10px 12px;flex-shrink:0;">'
       +'<span style="display:flex;align-items:center;gap:8px;font-family:\'Zilla Slab\',serif;font-weight:700;font-size:18px;">'+icon("bookopen",{size:18})+' Daybook</span>'
       +'<span style="display:flex;gap:8px;"><button type="button" id="dbPrint" style="background:rgba(243,236,218,.15);color:#F3ECDA;border:none;border-radius:4px;padding:6px 12px;font-size:12.5px;cursor:pointer;">Print</button>'
@@ -15806,7 +15898,7 @@ if ("serviceWorker" in navigator) {
       +'<input id="dbDate" type="date" style="'+IN+'">'
       +'<button type="button" id="dbNext" style="'+IN+'cursor:pointer;width:38px;">\u203A</button>'
       +'<button type="button" id="dbToday" style="'+IN+'cursor:pointer;">Today</button></div>'
-      +'<div id="dbBody" style="flex:1;overflow:auto;padding:4px 14px 20px;"></div></div>';
+      +'<div id="dbBody" style="flex:1;overflow:auto;padding:4px 14px 20px;"></div></div>');
     document.body.appendChild(OV);
     OV.addEventListener("click",function(e){
       if(e.target===OV){close();return;}
