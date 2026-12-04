@@ -11614,7 +11614,7 @@ function feeChartMonthGrid(entry, split) {
   const cells = { fee: Array.from({ length: 12 }, () => []), transport: Array.from({ length: 12 }, () => []) };
   const extras = [];
   /* Alag columns: LSP (pichhle session ka baaki / bina mahine wali row), B.Fee (board fee), Exc (experiment) */
-  const sp = { lsp: { fee: [], transport: [] }, bfee: { fee: [], transport: [] }, exam: { fee: [], transport: [] }, exc: { fee: [], transport: [] }, dead: { fee: [], transport: [] } };
+  const sp = { lsp: { fee: [], transport: [] }, bfee: { fee: [], transport: [] }, reg: { fee: [], transport: [] }, exam: { fee: [], transport: [] }, exc: { fee: [], transport: [] }, dead: { fee: [], transport: [] } };
   const DEAD_RE = /develop|devlop|admission/i;
   const hasDeAd = !!split && sheet.rows.some((row, ri) => row.some(c => String(c || "").trim()) && getFeeChartRowMonthIndex(sheet, ri) === 0 && DEAD_RE.test(feeChartRowHead(sheet, ri, amountIdx, monthIdx)));
   const totals = { fee: 0, transport: 0 };
@@ -11627,6 +11627,7 @@ function feeChartMonthGrid(entry, split) {
     const mi = getFeeChartRowMonthIndex(sheet, ri);
     const headTxt = feeChartRowHead(sheet, ri, amountIdx, monthIdx);
     if (split && /board/i.test(headTxt)) sp.bfee[cat].push({ amount, status });
+    else if (split && /registration|\breg\b/i.test(headTxt)) sp.reg[cat].push({ amount, status });
     else if (split && /exam/i.test(headTxt)) sp.exam[cat].push({ amount, status });
     else if (split && /experiment/i.test(headTxt)) sp.exc[cat].push({ amount, status });
     else if (hasDeAd && mi === 0) sp.dead[cat].push({ amount, status });
@@ -11698,11 +11699,11 @@ function exportSelectedFeeChartsPdf(opts) {
   const numW = 18, stuW = 130, typeW = 46, rh = 19, headH = 16, bandH = 24;
   // Columns (sirf wahi jo us group ke kisi student me ho): LSP | B.Fee | De/Ad+Apr | Apr..Mar | Exam | Exc | Total
   const dataW = W - numW - stuW - typeW;
-  const SP_DEF = { lsp: ["LSP", 24], bfee: ["B.Fee", 26], dead: ["De/Ad+Apr", 36], exam: ["Exam", 26], exc: ["Exc", 24] };
+  const SP_DEF = { lsp: ["LSP", 24], bfee: ["B.Fee", 26], reg: ["Reg fee", 33], dead: ["De/Ad+Apr", 47], exam: ["Exam", 26], exc: ["Exc", 24] };
   const fcBuildCols = (grids) => {
     const used = k => grids.some(g => g.sp[k].fee || (showTransport && g.sp[k].transport));
     const hasDead = used("dead");
-    const sp = ["lsp", "bfee"].filter(used).map(k => ({ k, t: SP_DEF[k][0], w: SP_DEF[k][1] }));
+    const sp = ["lsp", "bfee", "reg"].filter(used).map(k => ({ k, t: SP_DEF[k][0], w: SP_DEF[k][1] }));
     const sp2 = ["exam", "exc"].filter(used).map(k => ({ k, t: SP_DEF[k][0], w: SP_DEF[k][1] }));
     const spW = [...sp, ...sp2].reduce((t, c) => t + c.w, 0);
     const aprW = hasDead ? SP_DEF.dead[1] : 0;
@@ -11781,7 +11782,11 @@ function exportSelectedFeeChartsPdf(opts) {
     doc.setFillColor(CREAM[0], CREAM[1], CREAM[2]); doc.rect(mx, y, W, headH, "F");
     txt("#", mx + numW / 2, y + 11, { size: 8.5, bold: true, align: "center" });
     txt("Name / Father / Mobile", mx + numW + 5, y + 11, { size: 8.5, bold: true });
-    FC_COLS.forEach(c => txt(c.t, c.x + c.w / 2, y + 11, { size: c.t.length > 6 ? 5.5 : (c.k === "m" ? 8 : 7.5), bold: true, align: "center" }));
+    FC_COLS.forEach(c => {
+      let hs = 8; // sab heading mahine jaisi (8) size me; jagah kam ho to hi chhoti
+      while (hs > 5 && pdfMixedWidth(doc, c.t, hs, true) > c.w - 1) hs -= 0.25;
+      txt(c.t, c.x + c.w / 2, y + 11, { size: hs, bold: true, align: "center" });
+    });
     line(mx, y + headH, mx + W, y + headH, 0.8);
     y += headH;
     segStart = y;
