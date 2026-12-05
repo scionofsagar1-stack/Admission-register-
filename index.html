@@ -8735,6 +8735,53 @@ function getAddressList() {
   const set = new Set(state.entries.map(e => (e.address || "").trim()).filter(Boolean));
   return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
+/* Milte-julte spelling se search: "shreyansh" ~ "shriyans", "ayush" ~ "aayus", "mohd" ~ "mohammed" */
+function searchPhonetic(str) {
+  let t = String(str || "").toLowerCase().normalize("NFC").replace(/[\u093C\u0901\u0902\u200c\u200d]/g, "");
+  t = t.replace(/ph/g, "f").replace(/ck/g, "k").replace(/w/g, "v").replace(/z/g, "j").replace(/q/g, "k").replace(/x/g, "ks")
+    .replace(/[ey]/g, "i").replace(/o/g, "u").replace(/(?!^)h/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+  return t.replace(/(.)\1+/gu, "$1");
+}
+function searchEditDist(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (cur[j] < rowMin) rowMin = cur[j];
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+const _searchWordsCache = new WeakMap();
+function searchEntryWords(e) {
+  const key = [e.name, e.fatherName, e.motherName, e.address].join("|");
+  const c = _searchWordsCache.get(e);
+  if (c && c.key === key) return c.words;
+  const words = key.split(/[\s|,./-]+/).map(searchPhonetic).filter(Boolean);
+  _searchWordsCache.set(e, { key, words });
+  return words;
+}
+function fuzzySearchMatch(e, q) {
+  const tokens = q.split(/\s+/).map(searchPhonetic).filter(Boolean);
+  if (!tokens.length || tokens.some(t => /^\d+$/.test(t))) return false;
+  const words = searchEntryWords(e);
+  return tokens.every(t => {
+    const max = t.length >= 7 ? 2 : t.length >= 4 ? 1 : 0;
+    return words.some(w => {
+      if (w.includes(t)) return true;
+      if (!max) return false;
+      for (let L = Math.max(1, t.length - max); L <= Math.min(w.length, t.length + max); L++) {
+        if (searchEditDist(w.slice(0, L), t, max) <= max) return true;
+      }
+      return false;
+    });
+  });
+}
 function getFiltered() {
   const q = state.query.trim().toLowerCase();
   const noteQ = state.notesFilter.trim().toLowerCase();
@@ -8766,7 +8813,7 @@ function getFiltered() {
     const paidMonthIdx = state.paidMonthFilter === "all" ? -1 : MONTHS.indexOf(state.paidMonthFilter);
     const matchesPaidMonth = paidMonthIdx === -1 || MONTHS.indexOf((e.fMonth || "").trim()) === paidMonthIdx;
     const matchesQuery = !q || [e.name, e.fatherName, e.motherName, e.rollNo, e.mobile, e.address, e.className, e.section, e.session, e.notes]
-      .some(v => (v || "").toLowerCase().includes(q));
+      .some(v => (v || "").toLowerCase().includes(q)) || fuzzySearchMatch(e, q);
     const matchesAddress = state.addressFilter === "all" || (e.address || "").trim() === state.addressFilter;
     const matchesNotes = !noteQ || (e.notes || "").toLowerCase().includes(noteQ);
     const updatedDate = e.updatedAt ? e.updatedAt.slice(0, 10) : "";
@@ -12578,7 +12625,7 @@ function aiFilter(a) {
     if (sib && ((mc.get((e.mobile || "").trim()) || 0) > 1) !== yes(sib)) return false;
     if (q) {
       const hay = [e.name, TN(e.name), e.fatherName, TN(e.fatherName), e.motherName, e.mobile, e.rollNo, e.address, TN(e.address), e.notes].map(aiNorm).join(" | ");
-      if (!q.split(/\s+/).every(w => hay.includes(w))) return false;
+      if (!q.split(/\s+/).every(w => hay.includes(w) || fuzzySearchMatch(e, w))) return false;
     }
     return true;
   });
@@ -12593,8 +12640,10 @@ function aiPendingInfo(g, cur) {   // month-wise pending (current month tak) + b
   });
   return { fee, transport, other };
 }
-function aiDue(e) {
-  const p = aiPendingInfo(feeChartMonthGrid(e), getCurrentSessionMonthIndex());
+function aiCur(a) { const t = aiNorm(a && a.till); return /^(session|full|year|end|poora|pura|saal)/.test(t) || t === "session_end" ? 11 : getCurrentSessionMonthIndex(); }
+function aiDueNote(cur) { return cur >= 11 ? "dues counted for the FULL session (all 12 months Apr-Mar) plus rows without month" : "dues counted only up to the current month (" + FC_MONTH_ABBR[cur] + ") plus rows without month; pass till=session_end for full-session due"; }
+function aiDue(e, cur) {
+  const p = aiPendingInfo(feeChartMonthGrid(e), cur == null ? getCurrentSessionMonthIndex() : cur);
   return { fee: { amt: p.fee.amt, months: p.fee.months.length }, transport: { amt: p.transport.amt, months: p.transport.months.length } };
 }
 function aiInvoices(a) {   // filtered paid invoices
@@ -12606,13 +12655,15 @@ function aiInvoices(a) {   // filtered paid invoices
     if (sec && aiNorm(inv.section) !== sec) return false;
     if (cat && aiNorm(inv.category) !== cat) return false;
     if (no && aiNorm(inv.invoiceNo) !== no) return false;
-    if (q && !q.split(/\s+/).every(w => [inv.name, TN(inv.name), inv.fatherName, inv.rollNo].map(aiNorm).join(" | ").includes(w))) return false;
+    if (q && !q.split(/\s+/).every(w => [inv.name, TN(inv.name), inv.fatherName, inv.rollNo].map(aiNorm).join(" | ").includes(w) || fuzzySearchMatch(inv, w))) return false;
     const key = `${inv.entryId}|${inv.invoiceNo}|${inv.category}|${inv.source}`;
     if (seen.has(key)) return false; seen.add(key); return true;
   });
 }
-const AI_FILTER_PROPS = { class: { type: "string" }, class_from: { type: "string" }, class_to: { type: "string" }, section: { type: "string" }, session: { type: "string" } };
+const AI_FILTER_PROPS = { till: { type: "string", description: "session_end = count dues for full session; default = up to current month" }, class: { type: "string" }, class_from: { type: "string" }, class_to: { type: "string" }, section: { type: "string" }, session: { type: "string" } };
 const AI_TOOLS = [
+  { name: "calculate", description: "Exact arithmetic. expression uses numbers and + - * / % ( ). Always use this for any sum/difference/percent you need beyond tool totals.",
+    input_schema: { type: "object", properties: { expression: { type: "string" } }, required: ["expression"] } },
   { name: "search_students", description: "List students. query=name/father/mother/mobile/enroll/address. Filters: class or class_from..class_to, section, session, adm_type new|old, transport yes|no, whatsapp yes|no, star, fee_paid_till, siblings yes|no.",
     input_schema: { type: "object", properties: { query: { type: "string" }, ...AI_FILTER_PROPS, adm_type: { type: "string" }, transport: { type: "string" }, whatsapp: { type: "string" }, star: { type: "string" }, fee_paid_till: { type: "string" }, siblings: { type: "string" }, limit: { type: "integer" } } } },
   { name: "student_profile", description: "Full details of one student: demographics, dues with pending months, last invoices, past sessions, events, siblings.",
@@ -12637,8 +12688,13 @@ const AI_TOOLS = [
 function aiRunTool(name, a) {
   a = a || {};
   const lim = (d, max) => Math.max(1, Math.min(max, parseInt(a.limit, 10) || d));
-  const cur = getCurrentSessionMonthIndex();
+  const cur = aiCur(a);
   const dt = (t) => { try { return new Date(t).toISOString().slice(0, 10); } catch (e) { return ""; } };
+  if (name === "calculate") {
+    const ex = String(a.expression || "").replace(/[₹,]/g, "").replace(/[x×]/gi, "*").replace(/÷/g, "/");
+    const v = evaluateCalcExpression(ex);
+    return v == null ? { error: "Invalid expression. Use only numbers and + - * / % ( )" } : { expression: ex, result: Math.round(v * 100) / 100 };
+  }
   if (name === "search_students") {
     const list = aiFilter(a), n = lim(15, 40);
     return { total_matches: list.length, shown: Math.min(n, list.length), students: list.slice(0, n).map(aiBrief) };
@@ -12652,7 +12708,8 @@ function aiRunTool(name, a) {
       const sibs = (e.mobile || "").trim() && mc.get(e.mobile.trim()) > 1 ? state.entries.filter(x => x.id !== e.id && (x.mobile || "").trim() === e.mobile.trim()).map(x => ({ name: TN(x.name) || x.name, class: x.className, section: x.section || "" })) : [];
       return { ...aiBrief(e), mother: TN(e.motherName) || e.motherName || "", dob: e.dob || "", whatsapp: e.isWhatsapp ? "yes" : "no", notes: e.notes || "",
         created: dt(e.createdAt), last_updated: dt(e.updatedAt), last_update_summary: e.lastUpdateSummary || "",
-        fee_due: p.fee.amt, fee_pending_months: p.fee.months, transport_due: p.transport.amt, transport_pending_months: p.transport.months, other_pending_rows: p.other,
+        fee_due: p.fee.amt, fee_pending_months: p.fee.months, transport_due: p.transport.amt, transport_pending_months: p.transport.months, other_pending_rows_already_included_in_fee_or_transport_due: p.other,
+        total_due: p.fee.amt + p.transport.amt, full_session_total_due: (() => { const f = aiPendingInfo(g, 11); return f.fee.amt + f.transport.amt; })(), due_note: aiDueNote(cur),
         last_invoices: invs, past_sessions: (e.feeChartArchive || []).map(a2 => { const pp = aiPendingInfo(feeChartMonthGrid({ feeChart: a2.chart }), 11); return { session: a2.session, class: a2.className, fee_pending: pp.fee.amt, transport_pending: pp.transport.amt }; }),
         events: (e.events || []).map(ev => ({ title: ev.title, date: ev.date, yearly: !!ev.repeatYearly })), siblings: sibs };
     }) };
@@ -12665,10 +12722,10 @@ function aiRunTool(name, a) {
       if (e.isTransport) o.transport_yes++; if (e.isWhatsapp && (e.mobile || "").trim()) o.whatsapp_yes++;
       if (!(e.mobile || "").trim()) o.no_mobile++; else if (mc.get(e.mobile.trim()) > 1) o.with_siblings++;
       Object.keys(e.starMarks || {}).filter(k => e.starMarks[k]).forEach(k => cnt(o.by_star, STAR_NAMES[k] || k));
-      const d = aiDue(e); if (d.fee.amt > 0 || d.transport.amt > 0) o.students_with_dues++;
+      const d = aiDue(e, cur); if (d.fee.amt > 0 || d.transport.amt > 0) o.students_with_dues++;
       o.fee_due_total += d.fee.amt; o.transport_due_total += d.transport.amt;
     });
-    o.classes_in_school = getClassList(); o.note = "dues counted only up to the current month";
+    o.total_due = o.fee_due_total + o.transport_due_total; o.classes_in_school = getClassList(); o.note = aiDueNote(cur);
     return o;
   }
   if (name === "class_summary") {
@@ -12676,12 +12733,13 @@ function aiRunTool(name, a) {
     aiFilter(a).forEach(e => {
       const k = `${e.className}|${e.section || ""}`;
       if (!map.has(k)) map.set(k, { class: e.className, section: e.section || "", students: 0, with_fee_due: 0, fee_due_total: 0, transport_due_total: 0 });
-      const r = map.get(k), d = aiDue(e);
+      const r = map.get(k), d = aiDue(e, cur);
       r.students++; if (d.fee.amt > 0 || d.transport.amt > 0) r.with_fee_due++;
       r.fee_due_total += d.fee.amt; r.transport_due_total += d.transport.amt;
     });
+    map.forEach(r => { r.total_due = r.fee_due_total + r.transport_due_total; });
     const rows = [...map.values()].sort((x, y) => compareClassNames(x.class, y.class) || String(x.section).localeCompare(String(y.section)));
-    return { rows, total_students: rows.reduce((s2, r) => s2 + r.students, 0), total_due: rows.reduce((s2, r) => s2 + r.fee_due_total + r.transport_due_total, 0), note: "dues counted only up to the current month" };
+    return { rows, total_students: rows.reduce((s2, r) => s2 + r.students, 0), fee_due_total: rows.reduce((s2, r) => s2 + r.fee_due_total, 0), transport_due_total: rows.reduce((s2, r) => s2 + r.transport_due_total, 0), total_due: rows.reduce((s2, r) => s2 + r.fee_due_total + r.transport_due_total, 0), note: aiDueNote(cur) };
   }
   if (name === "pending_dues") {
     const min = parseFloat(a.min_amount) || 0, n = lim(20, 50);
@@ -12693,7 +12751,7 @@ function aiRunTool(name, a) {
     }).filter(r => r.total_due > 0 && r.total_due >= min);
     const sb = aiNorm(a.sort_by);
     rows.sort(sb === "class" ? (x, y) => compareClassNames(x.class, y.class) || y.total_due - x.total_due : sb === "name" ? (x, y) => String(x.name).localeCompare(String(y.name)) : (x, y) => y.total_due - x.total_due);
-    return { students_with_dues: rows.length, total_due_all: rows.reduce((s2, r) => s2 + r.total_due, 0), fee_due_all: rows.reduce((s2, r) => s2 + r.fee_due, 0), transport_due_all: rows.reduce((s2, r) => s2 + r.transport_due, 0), shown: Math.min(n, rows.length), rows: rows.slice(0, n), note: "dues counted only up to the current month" };
+    return { students_with_dues: rows.length, total_due_all: rows.reduce((s2, r) => s2 + r.total_due, 0), fee_due_all: rows.reduce((s2, r) => s2 + r.fee_due, 0), transport_due_all: rows.reduce((s2, r) => s2 + r.transport_due, 0), shown: Math.min(n, rows.length), shown_rows_total_due: rows.slice(0, n).reduce((s2, r) => s2 + r.total_due, 0), rows: rows.slice(0, n), note: aiDueNote(cur) + ". total_due_all covers ALL students_with_dues, not just shown rows" };
   }
   if (name === "student_fee_chart") {
     const list = aiFilter({ query: a.query, class: a.class }).slice(0, 3);
@@ -12701,7 +12759,11 @@ function aiRunTool(name, a) {
       const g = feeChartMonthGrid(e), fmt = (cells) => Object.fromEntries(FC_MONTH_ABBR.map((m, i) => [m, !cells[i] ? "-" : (cells[i].status === "pending" ? "pending " + (cells[i].amount || 0) : cells[i].status)]));
       const sheet = normalizeFeeSheet(e.feeChart); let passbook = null;
       try { if (sheet.passbookMode) { const b = computePassbookBalances(sheet); passbook = { opening_balance: parseFloat(sheet.openingBalance) || 0, closing_balance: b.length ? b[b.length - 1] : (parseFloat(sheet.openingBalance) || 0) }; } } catch (er) {}
-      return { ...aiBrief(e), fee_by_month: fmt(g.fee), transport_by_month: fmt(g.transport),
+      const pc = aiPendingInfo(g, cur), pf = aiPendingInfo(g, 11), ex = (g.extras || []);
+      const paidSum = (cells) => cells.reduce((t, c, i) => t + (c && c.status !== "pending" && SETTLED_STATUSES.includes(c.status) ? (c.amount || 0) : 0), 0);
+      return { ...aiBrief(e), dues: { fee_due: pc.fee.amt, transport_due: pc.transport.amt, total_due: pc.fee.amt + pc.transport.amt, pending_fee_months: pc.fee.months, pending_transport_months: pc.transport.months,
+          rows_without_month_pending_included: ex.filter(x => x.status === "pending" && x.amount > 0).reduce((t, x) => t + x.amount, 0), full_session_total_due: pf.fee.amt + pf.transport.amt, note: aiDueNote(cur) },
+        fee_by_month: fmt(g.fee), transport_by_month: fmt(g.transport),
         other_rows_without_month: (g.extras || []).map(x => ({ detail: x.label, type: x.cat, status: x.status, amount: x.amount, due_amount: x.status === "pending" ? x.amount : 0 })),
         ...(passbook ? { passbook } : {}), ...(sheet.closeNote ? { close_note: String(sheet.closeNote).slice(0, 120) } : {}),
         past_sessions: (e.feeChartArchive || []).map(a2 => { const pp = aiPendingInfo(feeChartMonthGrid({ feeChart: a2.chart }), 11); return { session: a2.session, class: a2.className, fee_pending: pp.fee.amt, transport_pending: pp.transport.amt }; }) };
@@ -12754,7 +12816,8 @@ function aiRunTool(name, a) {
 function aiSystemPrompt() {
   const d = new Date();
   return `School Fee Register admin assistant. Today ${d.toDateString()} (session Apr-Mar). Use tools for real data, never invent. Reply in user's language (Hinglish/Hindi/English), compact, amounts like ₹1,200. ` +
-    `Due = pending months up to current month plus pending rows without month (other_rows_without_month: always mention). ` +
+    `Due = pending months up to current month plus pending rows without month (already included in the due totals; never add them again). By default due is up to the current month; if user asks full year/session/poore saal ka, call tools with till=session_end and say which basis you used. ` +
+    `ACCURACY: never do arithmetic in your head. Quote totals exactly as returned by tools (total_due, total_due_all, total_collected, etc.). To add/subtract/multiply/percent anything else (e.g. combining two results, discount, per-month x months), call the calculate tool and quote its result (write percentages as multiplication, e.g. 3600*10/100, never "3600-10%"). When listing a student's dues show fee, transport and total separately. Do not mix paid/collected amounts with dues. ` +
     `Classes in order: ${getClassList().join(", ") || "-"}. For "class X to Y" use class_from/class_to. One student: student_profile or student_fee_chart. Counts: school_overview. Money received: collection_summary/invoice_report. Birthdays: birthdays_events. Convert aaj/kal/is mahine to YYYY-MM-DD. ` +
     `If results are partial say so. Read-only; mention only the personal details asked.`;
 }
